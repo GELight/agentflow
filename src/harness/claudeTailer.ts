@@ -13,13 +13,20 @@ import * as fsp from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { AgentFlowEvent } from "../shared/protocol";
-import { ClaudeSessionInterpreter } from "./claudeSession";
+import { ClaudeSessionInterpreter, normalizePrompt } from "./claudeSession";
 
 export interface ClaudeTailerOptions {
   /** Absolute workspace root; maps to the encoded Claude project directory. */
   workspaceRoot: string;
   /** Called whenever new events are derived from the session stream. */
   onEvents: (events: AgentFlowEvent[]) => void;
+  /**
+   * Called when a subagent's dedicated transcript file is correlated to its
+   * spawning agent (`agentId` = the `subagent_type`, to be resolved to a node).
+   */
+  onSource?: (agentId: string, file: string) => void;
+  /** Called with the active main session file (fallback log source). */
+  onSessionFile?: (file: string) => void;
   /** Override the Claude projects root (defaults to `~/.claude/projects`). */
   projectsDir?: string;
   /** Poll interval in ms (default 700). */
@@ -28,6 +35,53 @@ export interface ClaudeTailerOptions {
   idleMs?: number;
   /** Optional log sink. */
   log?: (message: string) => void;
+}
+
+interface RawFirstLine {
+  type?: string;
+  message?: { content?: unknown };
+}
+
+/** Read the first user-message text of a (possibly partially-written) file. */
+async function readFirstUserPrompt(file: string): Promise<string | undefined> {
+  let text: string;
+  try {
+    text = await fsp.readFile(file, "utf8");
+  } catch {
+    return undefined;
+  }
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line) {
+      continue;
+    }
+    let obj: RawFirstLine;
+    try {
+      obj = JSON.parse(line) as RawFirstLine;
+    } catch {
+      // First line may be mid-write; signal "retry later".
+      return undefined;
+    }
+    if (obj.type !== "user") {
+      continue;
+    }
+    const content = obj.message?.content;
+    if (typeof content === "string") {
+      return content;
+    }
+    if (Array.isArray(content)) {
+      for (const b of content) {
+        if (
+          b &&
+          typeof b === "object" &&
+          typeof (b as { text?: unknown }).text === "string"
+        ) {
+          return (b as { text: string }).text;
+        }
+      }
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -66,6 +120,10 @@ export class ClaudeSessionTailer {
   private readonly interpreter = new ClaudeSessionInterpreter();
   private readonly offsets = new Map<string, number>();
   private readonly partials = new Map<string, Buffer>();
+  /** Subagent transcript files already correlated to a node. */
+  private readonly matchedSubagents = new Set<string>();
+  /** Remaining correlation attempts for not-yet-matched subagent files. */
+  private readonly subagentAttempts = new Map<string, number>();
   private readonly targetDir: string;
   private readonly intervalMs: number;
   private readonly idleMs: number;
@@ -116,6 +174,64 @@ export class ClaudeSessionTailer {
     }
   }
 
+  /** List all `<sessionId>/subagents/agent-*.jsonl` transcript files. */
+  private async listSubagentFiles(): Promise<string[]> {
+    let entries: string[];
+    try {
+      entries = await fsp.readdir(this.targetDir);
+    } catch {
+      return [];
+    }
+    const files: string[] = [];
+    for (const name of entries) {
+      const subDir = path.join(this.targetDir, name, "subagents");
+      let subNames: string[];
+      try {
+        subNames = await fsp.readdir(subDir);
+      } catch {
+        continue;
+      }
+      for (const sn of subNames) {
+        if (sn.endsWith(".jsonl")) {
+          files.push(path.join(subDir, sn));
+        }
+      }
+    }
+    return files;
+  }
+
+  /**
+   * Correlate newly-seen subagent transcript files to the spawn that created
+   * them (via the verbatim prompt), then publish them as per-node log sources.
+   */
+  private async scanSubagentFiles(): Promise<void> {
+    if (!this.opts.onSource) {
+      return;
+    }
+    for (const file of await this.listSubagentFiles()) {
+      if (this.matchedSubagents.has(file)) {
+        continue;
+      }
+      const attempts = this.subagentAttempts.get(file) ?? 0;
+      if (attempts > 15) {
+        continue; // give up; never matched a spawn (e.g. pre-activation history)
+      }
+      this.subagentAttempts.set(file, attempts + 1);
+      const prompt = await readFirstUserPrompt(file);
+      if (!prompt) {
+        continue; // file still mid-write; retry next poll
+      }
+      const match = this.interpreter.spawnsByPrompt.get(
+        normalizePrompt(prompt),
+      );
+      if (match) {
+        this.matchedSubagents.add(file);
+        this.subagentAttempts.delete(file);
+        this.opts.onSource(match.agentId, file);
+      }
+    }
+  }
+
   /** One poll cycle: read appended bytes, emit derived events, settle idle runs. */
   async pollOnce(): Promise<void> {
     if (this.polling || this.disposed) {
@@ -138,6 +254,8 @@ export class ClaudeSessionTailer {
           }
           continue;
         }
+        // This file has fresh activity → it is the active session log.
+        this.opts.onSessionFile?.(full);
         const slice = await readSlice(full, offset, size);
         this.offsets.set(full, size);
 
@@ -165,6 +283,7 @@ export class ClaudeSessionTailer {
       if (all.length > 0) {
         this.opts.onEvents(all);
       }
+      await this.scanSubagentFiles();
     } finally {
       this.polling = false;
     }

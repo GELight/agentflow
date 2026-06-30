@@ -143,4 +143,40 @@ export type FromWebviewMessage =
   | { type: "ready" }
   | { type: "selectMode"; modeId: string | null }
   | { type: "selectLayer"; layer: LayerSelection }
-  | { type: "openNode"; nodeId: string };
+  | { type: "openNode"; nodeId: string }
+  | { type: "openLog"; nodeId: string };
+
+/* ------------------------------------------------------------------ */
+/* Harness log (the per-node "Harness Log" sidebar webview)             */
+/* ------------------------------------------------------------------ */
+
+/** One rendered line of a harness transcript. */
+export interface LogLine {
+  role: "user" | "assistant" | "tool" | "system";
+  kind: "text" | "tool_use" | "tool_result" | "meta";
+  text: string;
+  /** Tool name for `tool_use` lines. */
+  tool?: string;
+  isError?: boolean;
+  /** Epoch ms of the source line, if known. */
+  ts?: number;
+}
+
+/** A node's resolved harness log, rendered by the log sidebar. */
+export interface NodeLog {
+  nodeId: string;
+  label: string;
+  status: RunStatus;
+  instanceCount: number;
+  /** Absolute path of the backing log file (if any). */
+  source?: string;
+  /** Human label for the source ("subagent transcript" | "session log"). */
+  sourceLabel?: string;
+  lines: LogLine[];
+  /** Set when there is nothing to show (with a hint). */
+  note?: string;
+}
+
+/** Messages the extension host posts into the log sidebar webview. */
+export type ToLogViewMessage =
+  { type: "log"; log: NodeLog } | { type: "empty"; note: string };

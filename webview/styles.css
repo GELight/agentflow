@@ -125,6 +125,35 @@ body {
   gap: 6px;
 }
 
+/* Per-node action buttons (log / source) ------------------------------- */
+.af-node-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.af-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+.af-icon-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+  color: var(--vscode-foreground);
+  opacity: 1;
+}
+
 .af-node-title {
   font-weight: 600;
   font-size: 12px;
@@ -208,15 +237,41 @@ body {
 
 .af-status-running {
   border-left-color: var(--af-running);
+  border-color: var(--af-running);
+  background: color-mix(
+    in srgb,
+    var(--af-running) 12%,
+    var(--vscode-editorWidget-background, var(--vscode-editor-background))
+  );
+  box-shadow:
+    0 0 0 1px var(--af-running),
+    0 0 12px 1px color-mix(in srgb, var(--af-running) 55%, transparent);
+  animation: af-node-glow 1.6s ease-in-out infinite;
 }
 .af-status-done {
   border-left-color: var(--af-done);
 }
 .af-status-error {
   border-left-color: var(--af-error);
+  border-color: var(--af-error);
+  box-shadow: 0 0 0 1px var(--af-error);
 }
 .af-status-waiting {
   border-left-color: var(--af-waiting);
+}
+
+@keyframes af-node-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px var(--af-running),
+      0 0 8px 0 color-mix(in srgb, var(--af-running) 40%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px var(--af-running),
+      0 0 16px 2px color-mix(in srgb, var(--af-running) 70%, transparent);
+  }
 }
 
 .af-kind-skill {
@@ -237,4 +292,17 @@ body {
 .af-edge-skill .react-flow__edge-path {
   stroke-dasharray: 4 3;
   stroke: var(--vscode-descriptionForeground);
+}
+
+/* An edge with a running endpoint: brighten + thicken so the active path
+   between parent and subagent is obvious. React Flow animates the dash. */
+.af-edge-active .react-flow__edge-path {
+  stroke: var(--af-running);
+  stroke-width: 2.5px;
+}
+
+.af-edge-active.react-flow__edge .react-flow__edge-path {
+  filter: drop-shadow(
+    0 0 4px color-mix(in srgb, var(--af-running) 70%, transparent)
+  );
 }

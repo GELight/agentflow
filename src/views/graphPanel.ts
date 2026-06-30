@@ -11,6 +11,8 @@ export interface GraphPanelDeps {
   getTopology: () => Topology;
   getRuntime: () => Record<string, RuntimeState>;
   modeManager: ModeManager;
+  /** Open the harness log sidebar for a node. */
+  onOpenLog: (nodeId: string) => void;
 }
 
 function getNonce(): string {
@@ -88,6 +90,9 @@ export class GraphPanel {
         break;
       case "openNode":
         this.openNode(message.nodeId);
+        break;
+      case "openLog":
+        this.deps.onOpenLog(message.nodeId);
         break;
     }
   }

@@ -29,9 +29,24 @@ interface RawBlock {
   type?: string;
   name?: string;
   id?: string;
-  input?: { subagent_type?: string; description?: string };
+  input?: { subagent_type?: string; description?: string; prompt?: string };
   tool_use_id?: string;
   is_error?: boolean;
+}
+
+/** A subagent spawn, indexed so its dedicated transcript file can be matched. */
+export interface SpawnRef {
+  agentId: string;
+  instanceId: string;
+}
+
+/**
+ * Normalize a prompt to a stable correlation key. The subagent transcript file's
+ * first user message is a verbatim copy of the parent `Task` prompt, so a
+ * whitespace-collapsed prefix uniquely (enough) identifies the spawn.
+ */
+export function normalizePrompt(value: string): string {
+  return value.replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
 interface RawLine {
@@ -67,6 +82,11 @@ export class ClaudeSessionInterpreter {
   private readonly openAgents = new Map<string, OpenAgent>();
   /** runId → last activity timestamp (ms), used for idle settling. */
   private readonly runActivity = new Map<string, number>();
+  /**
+   * Normalized prompt → the subagent spawn it belongs to. Lets the tailer map a
+   * `subagents/agent-*.jsonl` transcript file back to its node/instance.
+   */
+  readonly spawnsByPrompt = new Map<string, SpawnRef>();
 
   /**
    * Parse one JSONL line and return any events it produced (possibly empty).
@@ -114,6 +134,13 @@ export class ClaudeSessionInterpreter {
         }
         const agentId = (block.input?.subagent_type ?? "").trim() || "subagent";
         this.openAgents.set(block.id, { runId, agentId });
+        const prompt = block.input?.prompt ?? block.input?.description ?? "";
+        if (prompt) {
+          this.spawnsByPrompt.set(normalizePrompt(prompt), {
+            agentId,
+            instanceId: block.id,
+          });
+        }
         events.push({
           kind: "agent.start",
           runId,

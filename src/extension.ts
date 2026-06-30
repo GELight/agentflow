@@ -2,9 +2,15 @@ import * as vscode from "vscode";
 import { discoverTopology } from "./core/topology";
 import { ModeManager } from "./core/modeManager";
 import { EventServer } from "./core/eventServer";
-import { GraphState, createTopologyResolver } from "./core/graphState";
+import {
+  GraphState,
+  NodeResolver,
+  createTopologyResolver,
+} from "./core/graphState";
+import { LogStore } from "./core/logStore";
 import { AgentTreeProvider } from "./views/agentTreeView";
 import { GraphPanel } from "./views/graphPanel";
+import { LogViewProvider } from "./views/logView";
 import { StatusBar } from "./views/statusBar";
 import {
   installClaudeHooks,
@@ -169,6 +175,10 @@ export async function activate(
   const getTopology = (): Topology => currentTopology;
   const getRuntime = (): Record<string, RuntimeState> => runtime;
 
+  // Maps an event/spawn `agentId` to a topology node id; rebuilt on every
+  // topology change and shared by the graph state and the log source mapping.
+  let resolveNode: NodeResolver = (id) => id;
+
   const treeProvider = new AgentTreeProvider(getTopology, getRuntime);
   context.subscriptions.push(
     vscode.window.createTreeView("agentflow.agentTree", {
@@ -182,10 +192,29 @@ export async function activate(
   const output = vscode.window.createOutputChannel("AgentFlow");
   context.subscriptions.push(output);
 
+  // Per-node harness log: maps nodes to their backing log files and renders the
+  // "Harness Log" sidebar.
+  const logStore = new LogStore();
+  const logView = new LogViewProvider({ getTopology, getRuntime, logStore });
+  context.subscriptions.push(logView);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(
+      LogViewProvider.viewType,
+      logView,
+    ),
+  );
+
   // Harness-agnostic runtime model fed by the event server. On every change we
   // refresh the shared `runtime` record in place so the tree/status bar/graph
   // (which all close over it) observe the update.
   const graphState = new GraphState();
+  // Single ingress for every runtime event: updates the live graph state and
+  // records a per-node event timeline (the log source for Copilot, a fallback
+  // for Claude). Both the event server and the Claude tailer route through here.
+  const ingest = (event: AgentFlowEvent): void => {
+    graphState.applyEvent(event);
+    logStore.recordEvent(event, resolveNode);
+  };
   const pushRuntime = (snapshot: Record<string, RuntimeState>): void => {
     for (const key of Object.keys(runtime)) {
       delete runtime[key];
@@ -217,7 +246,8 @@ export async function activate(
       }
     }
     // Re-map event agentIds onto the current node set after every rebuild.
-    graphState.setNodeResolver(createTopologyResolver(currentTopology.nodes));
+    resolveNode = createTopologyResolver(currentTopology.nodes);
+    graphState.setNodeResolver(resolveNode);
     modeManager.reconcile(currentTopology.modes);
     treeProvider.refresh();
     GraphPanel.current?.sendTopology();
@@ -244,9 +274,12 @@ export async function activate(
       workspaceRoot,
       onEvents: (events) => {
         for (const event of events) {
-          graphState.applyEvent(event);
+          ingest(event);
         }
       },
+      onSource: (agentId, file) =>
+        logStore.setSource(resolveNode(agentId), file),
+      onSessionFile: (file) => logStore.setSessionLog(file),
       log: (message) => output.appendLine(message),
     });
     try {
@@ -266,7 +299,12 @@ export async function activate(
     }),
   );
 
-  const deps = { getTopology, getRuntime, modeManager };
+  const deps = {
+    getTopology,
+    getRuntime,
+    modeManager,
+    onOpenLog: (nodeId: string) => logView.show(nodeId),
+  };
   const mcpServerPath = (): string =>
     vscode.Uri.joinPath(context.extensionUri, "dist", "mcp-server.js").fsPath;
   const baseEnv = (): Record<string, string> | undefined => {
@@ -417,7 +455,7 @@ export async function activate(
     GraphPanel.createOrShow(context.extensionUri, deps);
 
     const runId = `sim-${Date.now()}`;
-    const apply = (event: AgentFlowEvent): void => graphState.applyEvent(event);
+    const apply = (event: AgentFlowEvent): void => ingest(event);
     const wait = (ms: number): Promise<void> =>
       new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -541,7 +579,7 @@ export async function activate(
 
   // Start the loopback event server. Cooperating adapters (P3 Claude hooks, P4
   // Copilot MCP) POST AgentFlowEvents here; we never touch model APIs.
-  eventServer = new EventServer((event) => graphState.applyEvent(event));
+  eventServer = new EventServer((event) => ingest(event));
   try {
     const preferredPort = vscode.workspace
       .getConfiguration("agentflow")

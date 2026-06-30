@@ -27,11 +27,15 @@ interface Props {
   runtime: Record<string, RuntimeState>;
   activeMode: string | null;
   activeLayer: LayerSelection;
+  /** Open the agent's source file. */
   onOpenNode: (id: string) => void;
+  /** Open the agent's harness log in the sidebar. */
+  onOpenLog: (id: string) => void;
 }
 
 export function FlowCanvas(props: Props): JSX.Element {
-  const { topology, runtime, activeMode, activeLayer, onOpenNode } = props;
+  const { topology, runtime, activeMode, activeLayer, onOpenNode, onOpenLog } =
+    props;
 
   const visibleNodes = useMemo(
     () =>
@@ -116,24 +120,38 @@ export function FlowCanvas(props: Props): JSX.Element {
         id: n.id,
         type: "agent",
         position: positions[n.id] ?? { x: 0, y: 0 },
-        data: { node: n, runtime: runtime[n.id] },
+        data: {
+          node: n,
+          runtime: runtime[n.id],
+          onOpenLog,
+          onOpenSource: onOpenNode,
+        },
       })),
-    [visibleNodes, positions, runtime],
+    [visibleNodes, positions, runtime, onOpenLog, onOpenNode],
   );
 
   const rfEdges: Edge[] = useMemo(
     () =>
-      visibleEdges.map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        animated: runtime[e.source]?.status === "running",
-        className: e.kind === "skill" ? "af-edge-skill" : "af-edge-agent",
-      })),
+      visibleEdges.map((e) => {
+        // Highlight an edge while either endpoint is running — in passive tailing
+        // the active subagent lights up as the edge *target*, not the source.
+        const active =
+          runtime[e.source]?.status === "running" ||
+          runtime[e.target]?.status === "running";
+        const base = e.kind === "skill" ? "af-edge-skill" : "af-edge-agent";
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          animated: active,
+          className: active ? `${base} af-edge-active` : base,
+        };
+      }),
     [visibleEdges, runtime],
   );
 
-  const onNodeClick: NodeMouseHandler = (_evt, node) => onOpenNode(node.id);
+  // Selecting a node re-targets the harness log sidebar.
+  const onNodeClick: NodeMouseHandler = (_evt, node) => onOpenLog(node.id);
 
   if (visibleNodes.length === 0) {
     return (

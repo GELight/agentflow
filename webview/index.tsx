@@ -57,6 +57,10 @@ function App(): JSX.Element {
     postMessage({ type: "openNode", nodeId });
   };
 
+  const onOpenLog = (nodeId: string): void => {
+    postMessage({ type: "openLog", nodeId });
+  };
+
   return (
     <div className="af-app">
       <ModeSwitcher
@@ -72,6 +76,7 @@ function App(): JSX.Element {
         activeMode={activeMode}
         activeLayer={activeLayer}
         onOpenNode={onOpenNode}
+        onOpenLog={onOpenLog}
       />
     </div>
   );
