@@ -1,0 +1,166 @@
+{
+  "name": "agentflow",
+  "displayName": "AgentFlow",
+  "description": "Visualize AI agent/subagent orchestration as a live node-flow graph (Copilot + Claude Code).",
+  "version": "0.0.1",
+  "publisher": "mlinz",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "agentflow",
+          "title": "AgentFlow",
+          "icon": "media/agentflow.svg"
+        }
+      ]
+    },
+    "views": {
+      "agentflow": [
+        {
+          "id": "agentflow.agentTree",
+          "name": "Agents & Skills"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "agentflow.openGraph",
+        "title": "AgentFlow: Open Graph",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "agentflow.refreshTopology",
+        "title": "AgentFlow: Refresh Topology",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "agentflow.switchMode",
+        "title": "AgentFlow: Switch Mode"
+      },
+      {
+        "command": "agentflow.switchLayer",
+        "title": "AgentFlow: Switch Layer (Copilot/Claude)"
+      },
+      {
+        "command": "agentflow.setupLayout",
+        "title": "AgentFlow: Setup Layout (Graph + Harness Terminals)"
+      },
+      {
+        "command": "agentflow.installInstrumentation",
+        "title": "AgentFlow: Install Instrumentation"
+      },
+      {
+        "command": "agentflow.uninstallInstrumentation",
+        "title": "AgentFlow: Uninstall Instrumentation"
+      },
+      {
+        "command": "agentflow.simulateRun",
+        "title": "AgentFlow: Simulate Run (demo)"
+      },
+      {
+        "command": "agentflow.openClaudeSession",
+        "title": "AgentFlow: Open Claude Session Folder"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "agentflow.openGraph",
+          "when": "view == agentflow.agentTree",
+          "group": "navigation@1"
+        },
+        {
+          "command": "agentflow.refreshTopology",
+          "when": "view == agentflow.agentTree",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "agentflow.copilot",
+        "label": "AgentFlow (Copilot)"
+      }
+    ],
+    "configuration": {
+      "title": "AgentFlow",
+      "properties": {
+        "agentflow.skillRoots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Additional absolute or workspace-relative directories to scan for `SKILL.md` files. These are merged with the built-in roots (`.claude/skills`, `.copilot/skills`, `.agents/skills` in the workspace and home directory)."
+        },
+        "agentflow.eventServer.port": {
+          "type": "number",
+          "default": 0,
+          "markdownDescription": "Preferred port for the local event server (loopback only). `0` selects a random free port."
+        },
+        "agentflow.harness.copilotCommand": {
+          "type": "string",
+          "default": "copilot",
+          "markdownDescription": "Command auto-typed into the Copilot harness terminal opened by *Setup Layout*. Leave empty to open an idle terminal."
+        },
+        "agentflow.harness.claudeCommand": {
+          "type": "string",
+          "default": "claude",
+          "markdownDescription": "Command auto-typed into the Claude Code harness terminal opened by *Setup Layout*. Leave empty to open an idle terminal."
+        },
+        "agentflow.tail.claudeCode": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Passively tail Claude Code session logs (`~/.claude/projects/<workspace>/*.jsonl`) to light up nodes during real runs — no hooks or MCP reporting required. Only new activity after activation is shown; historical runs are skipped."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "check": "tsc --noEmit",
+    "lint": "eslint src webview test --ext ts,tsx",
+    "verify": "esbuild scripts/verify-topology.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/verify.cjs && node dist/verify.cjs",
+    "verify:events": "esbuild scripts/verify-events.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/verify-events.cjs && node dist/verify-events.cjs",
+    "verify:tail": "esbuild scripts/verify-tail.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/verify-tail.cjs && node dist/verify-tail.cjs",
+    "test": "node scripts/run-tests.mjs",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@xyflow/react": "^12.3.5",
+    "elkjs": "^0.9.3",
+    "gray-matter": "^4.0.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "ws": "^8.18.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^20.16.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/vscode": "^1.96.0",
+    "@types/ws": "^8.5.13",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.24.0",
+    "eslint": "^9.17.0",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.0"
+  }
+}

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+out/
+*.vsix
+.DS_Store
+*.log
+
+# Generated instrumentation (embeds the session event-server token)
+.agentflow/
+.claude/settings.json.agentflow-backup
+
+# Local test fixtures copied from the dsa project to exercise live tailing
+.github/agents/
+.claude/agents/
+.claude/skills/
+scripts/probe-jsonl.ps1
